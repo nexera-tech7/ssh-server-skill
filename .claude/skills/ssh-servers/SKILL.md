@@ -217,6 +217,23 @@ It's meant to run on a schedule on the user's own machine, with no agent involve
 
 The machine must be on at that time, and the SSH key must work without a passphrase prompt (or be loaded in ssh-agent). Which servers and when to warn: `REPORT_*` in `ssh-servers.config`. When the user asks "how are my servers" in chat, running this with `--print` is a quick overview. Use `health_check.sh` to dig into one server.
 
+## 13. Security check
+
+When the user asks "is my server secure", "check security" or "harden it", or after setting up a new server, run:
+```bash
+bash scripts/remote.sh <alias> --script scripts/on-server/security_check.sh
+```
+It only reads. It prints `HIGH` / `MED` / `LOW` / `OK` lines, each with a fix, and a summary. It covers SSH login settings, firewall, fail2ban, databases open to the internet, security updates and automatic updates, reboot needed, extra root accounts, accounts with no password, authorized SSH keys, the docker group, passwordless sudo, and `.env` files anyone can read. It works best as root or with passwordless sudo, and says which checks it skipped otherwise.
+
+Report it in plain language, worst first, and say what each problem means in practice. For example: "MySQL is reachable from the internet, so anyone can try passwords on it." Then offer to fix the findings. Don't fix anything without a yes:
+- Show the fixes as one plan (section 4b), highest first.
+- SSH findings: use the hardening flow in section 8. It proves key login works before passwords are turned off.
+- Firewall: allow SSH **before** enabling it (`ufw allow OpenSSH`, then the app ports, then `ufw --force enable`), or the user is locked out. Check what the provider's cloud firewall already does.
+- A database on all interfaces: set `bind-address = 127.0.0.1` (MySQL) or `listen_addresses = 'localhost'` (PostgreSQL), or `bind 127.0.0.1` (Redis). Check first that no other server connects to it.
+- Unknown SSH keys or accounts: only the user knows which are theirs. List them and ask. Never delete one on your own.
+
+Afterwards run the check again and show the new summary.
+
 ## Stop and confirm
 
 The guard catches most of these, but use your own judgment too. Ask before:

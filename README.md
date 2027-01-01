@@ -17,6 +17,7 @@ A safety guard stops dangerous commands until you approve them. Every action can
 - **Deploys** a Node app: nginx, pm2, MySQL, certbot. See `.claude/skills/ssh-servers/references/deploy.md`.
 - **Adds servers** to `~/.ssh/config`, including jump hosts (ProxyJump), and sets up keys.
 - **Plan first (dry run)**: for deploys, migrations, upgrades and other risky jobs, the agent shows the full plan (backup, exact commands, how it checks, how it rolls back) and waits for your yes.
+- **Security check**: SSH login settings, firewall, fail2ban, databases open to the internet, security updates, extra root accounts, SSH keys and readable `.env` files, rated high, medium or low, each with a fix. The agent fixes things only after you say yes.
 - **Daily report to Discord**: one message each morning with every server's disk, memory, failed services, apps that are down, SSL expiry, security updates and backup age.
 - **Edits look like yours**: no "edited by AI" comments or file names left on the server. The record lives in your local log and Discord.
 
