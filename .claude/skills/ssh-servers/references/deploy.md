@@ -15,6 +15,8 @@ Read this when the user asks you to deploy, ship, or "put X live" on one of thei
 
 ## Steps
 
+Before step 1, unless `PLAN_FIRST=off` or the user said to just do it: look at the server (what's installed, free ports, existing nginx sites, disk), then show the plan from SKILL.md section 4b with the real app name, domain, port and database. Wait for a yes.
+
 Keep each step small and check its result before moving on. Each step says how to confirm it worked.
 
 1. **Server prep** (skip parts already done; check with `which nginx git curl`, `ufw status`).

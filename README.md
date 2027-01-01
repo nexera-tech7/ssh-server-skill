@@ -14,6 +14,7 @@ A safety hook stops dangerous commands until you approve them. Every action can 
 - **Tunnels** to reach a server's private port (for example a database) from your machine.
 - **Deploys** a Node app: nginx, pm2, MySQL, certbot. See `.claude/skills/ssh-servers/references/deploy.md`.
 - **Adds servers** to `~/.ssh/config`, including jump hosts (ProxyJump), and sets up keys.
+- **Plan first (dry run)**: for deploys, migrations, upgrades and other risky jobs, Claude shows the full plan (backup, exact commands, how it checks, how it rolls back) and waits for your yes.
 - **Edits look like yours**: no "edited by AI" comments or file names left on the server. The record lives in your local log and Discord.
 
 ## Safety guard
@@ -79,7 +80,7 @@ Then ask things like "check the health of myvps", "why is nginx failing on myvps
 
 | File | What you set |
 |---|---|
-| `ssh-servers.config` | `DISCORD_LEVEL` (`changes`, `all` or `alerts`), `GUARD_ACTION` (`ask` or `deny`), defaults for new servers |
+| `ssh-servers.config` | `DISCORD_LEVEL` (`changes`, `all` or `alerts`), `GUARD_ACTION` (`ask` or `deny`), `PLAN_FIRST` (`risky`, `always` or `off`), defaults for new servers |
 | `danger-words.txt` | extra words to stop, one per line; start a line with `re:` for a regex |
 | `servers.md` | notes and `Mode: readonly` or `full` for each server |
 

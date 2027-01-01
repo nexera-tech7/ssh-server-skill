@@ -11,6 +11,7 @@ PROJECT = os.environ.get("CLAUDE_PROJECT_DIR") or os.path.abspath(
 DEFAULTS = {
     "DISCORD_LEVEL": "changes",   # all | changes | alerts
     "GUARD_ACTION": "ask",        # ask | deny
+    "PLAN_FIRST": "risky",        # risky | always | off
     "DEFAULT_USER": "root",
     "DEFAULT_PORT": "22",
     "DEFAULT_KEY": "~/.ssh/id_ed25519",

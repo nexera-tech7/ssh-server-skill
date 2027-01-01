@@ -10,6 +10,7 @@ Lets you work on the user's remote servers directly instead of handing them comm
 The user chose **full autonomy**: run what the task needs without asking, including restarts, installs, and config changes. Two things limit that:
 - A **guard hook** (`.claude/hooks/ssh_guard.py`) pauses dangerous commands for the user's approval. These are data loss, lockout and downtime commands, plus any of the user's own words in `danger-words.txt`. When a command is paused, the user is deciding. Don't try to rephrase the command to get past the hook. If `GUARD_ACTION=deny` is set, the command is refused outright. Tell the user exactly what you wanted to run and why, so they can run it themselves.
 - Servers marked `Mode: readonly` in `servers.md`. On those, only read-only commands run freely, and anything that changes the server needs the user's approval. Plan around this: diagnose freely, then propose the fix.
+- **Plan first** (section 4b). For risky jobs, show the whole plan and wait for the user's yes before changing anything.
 
 Scripts are in `.claude/skills/ssh-servers/scripts/` (paths below are relative to that folder). The ones in `on-server/` run **on the server** via `remote.sh --script`.
 
@@ -75,6 +76,42 @@ bash scripts/remote.sh <alias> --script scripts/on-server/backup.sh dir /root/we
 ```
 Backups go to `~/backups/` on the server, are verified, and are never deleted automatically. If MySQL denies access, pass credentials as an extra arg: `--defaults-extra-file=/path/.my.cnf`. Mention the backup path in your report.
 
+## 4b. Plan first (dry run)
+
+Some jobs are hard to undo halfway through. For those, look first, write the plan, and change nothing until the user says yes. Reading the server to build the plan is fine: check versions, disk, what's running, the current config.
+
+When to plan first depends on `PLAN_FIRST` in `ssh-servers.config`:
+- `risky` (default): deploys and redeploys, database migrations or schema changes, package or runtime upgrades (`apt upgrade`, a new Node major, `npm update`), changes to more than one service or config file in one job, anything touching DNS, SSL, the firewall or SSH, and moving or deleting data. A single restart or a one-line fix that the user asked for doesn't need a plan.
+- `always`: any job that changes a server.
+- `off`: no plan step. The guard and readonly mode still apply.
+
+If the user says "just do it" for this job, skip the plan for this job only.
+
+Show the plan in this shape, filled in with real values from the server:
+
+```
+Plan: <one line: what and why> on <alias>
+
+Now:      <what you found, for example "shop v1.4 on pm2, port 3000, 41% disk">
+Backup:   <the backup.sh command you will run first, or "none needed" and why>
+Steps:
+  1. <command>        <- short reason
+  2. <command>        <- short reason
+  ...
+Check:    <how you'll confirm it worked, for example "curl -sI https://shop.example.com gives 200">
+If it fails: <how you'll roll back, using the backup>
+Downtime: <none / about N seconds during step X>
+```
+
+Write the steps as the exact commands you'll run, in the same short human style as section 2, so the user can spot a mistake. Keep the plan to one screen. For a long deploy, group steps by stage rather than listing 40 commands.
+
+Then ask one question: "Run this plan on <alias>?" Wait for the answer.
+- **Yes**: post `python scripts/notify.py "📋 **<alias>** plan approved: <one line>"` so Discord records it, then run the steps in order.
+- **Changes requested**: update the plan and show it again.
+- **No**: stop. Nothing has changed.
+
+While running, stick to the plan. If something unexpected happens (a step fails, or the server isn't what the plan assumed), stop and tell the user what happened and what you'd do next. A small fix needed to finish the same step is fine. Don't add new steps silently. At the end, report each step's result and the check.
+
 ## 5. Files: upload, download, edit
 
 ```bash
@@ -96,7 +133,7 @@ Don't touch config for sites or apps that your task isn't about, for example oth
 
 ## 6. Deploying
 
-For "deploy this", "put it live", "set up <app> on the VPS", read `references/deploy.md` and follow it. It covers Node 20, pm2, MySQL, nginx with websockets, Cloudflare DNS and certbot. If the user asks to be guided step by step, give one command at a time instead of running them.
+For "deploy this", "put it live", "set up <app> on the VPS", read `references/deploy.md` and follow it. A deploy is a risky job, so show the plan first (section 4b). It covers Node 20, pm2, MySQL, nginx with websockets, Cloudflare DNS and certbot. If the user asks to be guided step by step, give one command at a time instead of running them.
 
 ## 7. Registering a new server
 
@@ -138,7 +175,7 @@ The webhook URL is a secret. The user puts it in `.ssh-servers.env` at the proje
 ## User preferences
 
 The user sets these themselves. Read them, but don't change them unless asked:
-- `ssh-servers.config`: `DISCORD_LEVEL`, `GUARD_ACTION` (ask/deny), and the `DEFAULT_*` values for new servers.
+- `ssh-servers.config`: `DISCORD_LEVEL`, `GUARD_ACTION` (ask/deny), `PLAN_FIRST` (risky/always/off), and the `DEFAULT_*` values for new servers.
 - `danger-words.txt`: extra words or `re:` patterns that always need approval.
 - `servers.md`: per-server `Mode`.
 - Push notifications to their phone when an approval is waiting are enabled in their Claude Code settings. An approval can arrive from the phone, so a pause may take a while. Wait for it. Don't work around it.
