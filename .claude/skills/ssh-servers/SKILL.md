@@ -1,0 +1,155 @@
+---
+name: ssh-servers
+description: Connect to and work on remote Linux servers over SSH - run commands, read logs, diagnose problems, check health (CPU, RAM, disk, services, pm2, nginx, docker), back up databases and folders, deploy Node apps with nginx + pm2 + certbot, upload and download files, edit remote config files safely, open tunnels to remote databases, register new servers, and set up SSH key login. Use this skill whenever the user mentions a VPS, server, droplet, EC2/Lightsail box, remote machine, an IP address or hostname to log into, "ssh", "on the server", "prod", "staging", deploying or going live, checking why a site is down, reading server logs, restarting a remote service, backing up a database, copying files to or from a server, or adding a new server - even if they don't say "ssh".
+---
+
+# SSH Servers
+
+Lets you work on the user's remote servers directly instead of handing them commands to paste. You run every command yourself through the Bash tool with the bundled scripts, read the output, and keep going until the task is done.
+
+The user chose **full autonomy**: run what the task needs without asking, including restarts, installs, and config changes. Two things limit that:
+- A **guard hook** (`.claude/hooks/ssh_guard.py`) pauses dangerous commands for the user's approval. These are data loss, lockout and downtime commands. When a command is paused, the user is deciding. Don't try to rephrase the command to get past the hook.
+- Servers marked `Mode: readonly` in `servers.md`. On those, only read-only commands run freely, and anything that changes the server needs the user's approval. Plan around this: diagnose freely, then propose the fix.
+
+Scripts are in `.claude/skills/ssh-servers/scripts/` (paths below are relative to that folder). The ones in `on-server/` run **on the server** via `remote.sh --script`.
+
+## 1. Figure out which server
+
+Connection details live in `~/.ssh/config` as `Host` aliases. That is the standard place, so plain `ssh prod`, `scp` and VS Code Remote all work too. Extra context goes in `servers.md` at the project root: purpose, apps, paths, domains, and `Mode`.
+
+1. Run `bash scripts/list_servers.sh` to see aliases and notes.
+2. Match what the user said ("prod", "the vps", an IP) to an alias. If exactly one server exists, use it. If the IP or name isn't registered, register it (section 7) first.
+3. Only ask if it's truly ambiguous.
+
+## 2. Running commands
+
+```bash
+bash scripts/remote.sh <alias> '<command>'
+bash scripts/remote.sh <alias> --script scripts/on-server/<script>.sh [args]
+```
+
+The wrapper never hangs on a password prompt (BatchMode), times out dead connections, trusts new host keys but refuses changed ones, and writes each call to the audit log and to Discord (section 9).
+
+**Write commands the way a careful person types them.** The user reads every command in the Discord log, so:
+- One clear action per call: `systemctl restart nginx`, then `systemctl status nginx --no-pager`. Don't chain ten steps into one unreadable line.
+- Chaining 2–3 related *reads* with `&&` or `;` is fine, for example `df -h; free -h`.
+- Put longer logic in a small local script and run it with `--script`, instead of a giant inline one-liner.
+- Single-quote the remote command so `$VARS`, `*` and `|` expand on the server.
+
+Things that hang or flood the output:
+- **Never run interactive programs**: `nano`, `vim`, `top`, `less`, `htop`, bare `mysql`, or `pm2 logs` without `--nostream`. Use `top -bn1`, `journalctl --no-pager`, `systemctl status --no-pager`, `mysql -e '...'`.
+- **Cap output** with `tail -n 200`, `head` or `grep -m`.
+- **Long jobs**: give the Bash tool a longer timeout, or run the job with `nohup cmd > /tmp/job.log 2>&1 &` and poll the log.
+- **sudo**: use `sudo -n`. If it needs a password, tell the user.
+- **apt**: `DEBIAN_FRONTEND=noninteractive apt-get -y ...`.
+
+## 3. Diagnosing and logs
+
+Full snapshot (load, memory, disk, failed services, ports, nginx, pm2, docker, databases, OOM kills, errors in the last hour, firewall, updates):
+```bash
+bash scripts/remote.sh <alias> --script scripts/on-server/health_check.sh
+```
+
+Logs for an app, found automatically in pm2, systemd, docker or nginx:
+```bash
+bash scripts/remote.sh <alias> --script scripts/on-server/logs.sh                 # list log sources
+bash scripts/remote.sh <alias> --script scripts/on-server/logs.sh shop 100        # last 100 lines
+bash scripts/remote.sh <alias> --script scripts/on-server/logs.sh shop 50 'error|fail'
+bash scripts/remote.sh <alias> --script scripts/on-server/logs.sh nginx 50
+```
+
+Typical follow-ups:
+- **Site down**: `curl -sI localhost:<port>`, then `nginx -t`, then the app's logs.
+- **Disk full**: `du -xh / --max-depth=2 2>/dev/null | sort -h | tail -20`, `journalctl --disk-usage`.
+- **Out of memory**: `dmesg -T | grep -i -m20 'killed process'`.
+
+Report back in plain language: what was wrong, what you changed, and how you confirmed it's fixed.
+
+## 4. Backups: before anything risky
+
+Before a migration, a big config change, a redeploy or any delete, take a backup. It's cheap, and the user can't undo without one:
+```bash
+bash scripts/remote.sh <alias> --script scripts/on-server/backup.sh db mysql <dbname>
+bash scripts/remote.sh <alias> --script scripts/on-server/backup.sh db postgres <dbname>
+bash scripts/remote.sh <alias> --script scripts/on-server/backup.sh dir /root/websites/<app>
+```
+Backups go to `~/backups/` on the server, are verified, and are never deleted automatically. If MySQL denies access, pass credentials as an extra arg: `--defaults-extra-file=/path/.my.cnf`. Mention the backup path in your report.
+
+## 5. Files: upload, download, edit
+
+```bash
+bash scripts/transfer.sh up   <alias> <local_path> <remote_path>
+bash scripts/transfer.sh down <alias> <remote_path> <local_path>
+```
+Files go over scp. Folders are streamed as tar, because there's no rsync on this Windows machine.
+
+**Editing a remote config file:**
+1. Read it first (`cat`).
+2. Back it up: `cp -a file file.bak.$(date +%Y%m%d-%H%M%S)`.
+3. Write the new contents with a quoted heredoc, or write the file locally in the scratchpad and `transfer.sh up` it. Never use an editor.
+4. Validate: `nginx -t`, `sshd -t`, `visudo -c`, `docker compose config -q`. If validation fails, restore the backup.
+5. Reload and confirm it's healthy.
+
+**Edits must look like the user's own work.** Don't leave comments such as "edited by Claude", "generated by AI", "ChatGPT" or "assistant". Don't put AI or tool names in file names, commit messages, backup names or anything else you leave on the server. Match the file's existing style. The Discord log and the local audit log are where your actions are recorded, not the server.
+
+Don't touch config for sites or apps that your task isn't about, for example other sites' nginx server blocks.
+
+## 6. Deploying
+
+For "deploy this", "put it live", "set up <app> on the VPS", read `references/deploy.md` and follow it. It covers Node 20, pm2, MySQL, nginx with websockets, Cloudflare DNS and certbot. If the user asks to be guided step by step, give one command at a time instead of running them.
+
+## 7. Registering a new server
+
+```bash
+bash scripts/add_server.sh <alias> <host_or_ip> [--user root] [--port 22] [--key ~/.ssh/id_ed25519] [--jump <bastion-alias>]
+```
+This adds a `Host` block to `~/.ssh/config` and tests it. `--jump` reaches a private server through another registered one. Then add an entry to `servers.md`, copying the template in that file. Set `Mode: readonly` for production unless the user says otherwise, and keep the entry updated as you learn things.
+
+If the test says `Permission denied (publickey)`, go to section 8.
+
+## 8. First-time key setup and hardening
+
+You can't type passwords, and that's deliberate. The user runs the one password step themselves. Give them this to run in their terminal (in Claude Code they can type it after `!`), filled in with the real user, host and port:
+
+```powershell
+type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh -p 22 root@1.2.3.4 "umask 077; mkdir -p ~/.ssh; cat >> ~/.ssh/authorized_keys"
+```
+If there's no key yet, run `ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519 -N ""` first. Never print the private key.
+
+Once `remote.sh <alias> 'whoami'` works, offer hardening. The hook will ask the user to confirm it:
+1. Write `/etc/ssh/sshd_config.d/10-hardening.conf` containing `PasswordAuthentication no`, `KbdInteractiveAuthentication no`, `PermitRootLogin prohibit-password`.
+2. Run `sshd -t`. If it fails, delete the file and stop.
+3. Reload with `systemctl reload ssh || systemctl reload sshd`. Existing sessions survive this.
+4. **Open a brand-new connection** to prove key login still works. If it fails, remove the file and reload.
+
+## 9. Activity log (local + Discord)
+
+Every `remote.sh`, `transfer.sh` and `tunnel.sh` call is appended to `logs/ssh-audit.log` in the project, with time, server, exit code and command. It is also posted to Discord as one short line, like `✅ **vps** \`pm2 restart shop\``. When the guard pauses a dangerous command, Discord gets a `⚠️ approval needed` message.
+
+The webhook URL is a secret. The user puts it in `.ssh-servers.env` at the project root (gitignored): `DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/...`. Don't ask them to paste it into chat. Never print it or copy it anywhere. If no webhook is set, logging to Discord is silently skipped.
+
+## 10. Tunnels
+
+To reach a server's database or internal port from this PC without opening it to the internet, run this with the Bash tool's `run_in_background`, because it keeps running:
+```bash
+bash scripts/tunnel.sh <alias> 3307 3306      # server MySQL -> localhost:3307 here
+```
+Stop it by stopping that background task when done.
+
+## 11. Speed: connection reuse (optional)
+
+Setting `SSH_MUX=1` before a command reuses one SSH connection for 10 minutes, which saves about a second per call. It's off by default because it isn't yet verified with Git Bash on Windows. To test it, run `SSH_MUX=1 bash scripts/remote.sh <alias> 'echo 1'` twice. If both work, it's safe to use in that session.
+
+## Stop and confirm
+
+The hook catches most of these, but use your own judgment too. Ask before:
+- Changes to SSH access or the firewall (outside the hardening flow).
+- Deleting data that can't be regenerated, or dropping databases, tables or docker volumes.
+- `reboot`, `shutdown` or `do-release-upgrade`.
+- Anything on a server the user didn't point you at.
+
+Also stop if SSH warns `REMOTE HOST IDENTIFICATION HAS CHANGED`. It could be a reinstall or an interception, and only the user can tell which. Don't clear known_hosts yourself.
+
+## Secrets
+
+Use server secrets, don't display them. Check a value is set with `grep -c '^DB_PASSWORD=' .env`, or list key names with `cut -d= -f1 .env`. Generate new secrets on the server (`openssl rand -hex 32`) so they never pass through chat. Never copy secrets into `servers.md`, commits, Discord or your replies.

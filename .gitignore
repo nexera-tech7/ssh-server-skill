@@ -1,0 +1,12 @@
+# secrets and local-only files
+.ssh-servers.env
+.env
+.claude/settings.local.json
+
+# activity logs
+logs/
+
+# misc
+*.bak
+*.bak.*
+__pycache__/
