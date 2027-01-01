@@ -43,3 +43,12 @@ cfg() {
 }
 
 q() { printf '%q' "$1"; }
+
+# gate <kind> <alias> <what...>: the safety check, for any AI agent. Blocks (exit 3) a
+# risky call until the user approves it with approve.sh. Inside Claude Code the hook
+# has already asked, so guard.py lets it through.
+gate() {
+  local py; py=$(command -v python || command -v python3) || {
+    echo "[guard] python not found, so this command can't be checked. Not running it." >&2; exit 3; }
+  "$py" "$SKILL_SCRIPTS/guard.py" gate "$@" || exit 3
+}

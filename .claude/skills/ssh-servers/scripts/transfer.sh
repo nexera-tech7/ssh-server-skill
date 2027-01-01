@@ -7,6 +7,8 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 
 dir=${1:?up|down}; host=${2:?alias}; src=${3:?source}; dst=${4:?destination}
+[[ "$dir" == up || "$dir" == down ]] || { echo "first arg must be up or down" >&2; exit 2; }
+gate "transfer-$dir" "$host" "$src" "$dst"
 trap 'rc=$?; audit "$host" "$rc" "transfer $dir $src -> $dst"' EXIT
 
 case "$dir" in

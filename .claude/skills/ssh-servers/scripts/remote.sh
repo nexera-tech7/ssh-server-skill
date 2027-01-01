@@ -17,10 +17,12 @@ if [[ "$1" == "--script" ]]; then
   [[ -f "$file" ]] || { echo "script not found: $file" >&2; exit 2; }
   args=""
   for a in "$@"; do args+=" $(q "$a")"; done
+  gate script "$host" "$file" "$@"
   ssh "${SSH_OPTS[@]}" "$host" "bash -s --$args" < "$file"
   rc=$?
   audit "$host" "$rc" "script:$(basename "$file")$args"
 else
+  gate cmd "$host" "$*"
   ssh "${SSH_OPTS[@]}" "$host" "$@"
   rc=$?
   audit "$host" "$rc" "$*"

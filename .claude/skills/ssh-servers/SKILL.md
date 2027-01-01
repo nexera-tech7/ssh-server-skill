@@ -5,13 +5,18 @@ description: Connect to and work on remote Linux servers over SSH - run commands
 
 # SSH Servers
 
-Lets you work on the user's remote servers directly instead of handing them commands to paste. You run every command yourself through the Bash tool with the bundled scripts, read the output, and keep going until the task is done.
+Lets you work on the user's remote servers directly instead of handing them commands to paste. This works with any AI agent that can run shell commands (Claude Code, Codex, Cursor, Gemini CLI, Copilot and others). You run every command yourself through your shell tool with the bundled scripts, read the output, and keep going until the task is done.
 
 The user chose **full autonomy**: run what the task needs without asking, including restarts, installs, and config changes. Two things limit that:
-- A **guard hook** (`.claude/hooks/ssh_guard.py`) pauses dangerous commands for the user's approval. These are data loss, lockout and downtime commands, plus any of the user's own words in `danger-words.txt`. When a command is paused, the user is deciding. Don't try to rephrase the command to get past the hook. If `GUARD_ACTION=deny` is set, the command is refused outright. Tell the user exactly what you wanted to run and why, so they can run it themselves.
+- A **safety guard** (`scripts/guard.py`) checks every call before it connects. It stops dangerous commands: data loss, lockout and downtime, plus the user's own words in `danger-words.txt`. How you get stopped depends on your agent:
+  - **Claude Code**: a hook shows the user an approve / deny prompt. While it waits, the user is deciding.
+  - **Any other agent**: the script refuses with `BLOCKED by ssh-servers guard` and exit code 3, and prints an approval id. Stop. Show the user the exact command and why you need it, and ask them to run `bash .claude/skills/ssh-servers/scripts/approve.sh <id>` in their own terminal. After they say it's approved, run the same command again. It works once, within 15 minutes.
+  - With `GUARD_ACTION=deny` there's no approval step. Tell the user the exact command and why, so they can run it themselves.
+
+  Never run `approve.sh` yourself, never rephrase a command to get past the guard, and always use the scripts rather than plain `ssh`/`scp`, because the guard lives in the scripts.
 - Servers marked `Mode: readonly` in `servers.md`. On those, only read-only commands run freely, and anything that changes the server needs the user's approval. Plan around this: diagnose freely, then propose the fix.
 - **Plan first** (section 4b). For risky jobs, show the whole plan and wait for the user's yes before changing anything.
-- **Quiet hours** (`QUIET_HOURS` in `ssh-servers.config`, the user's local time). Inside that window, the hook pauses anything that changes a server. Reads, health checks, downloads and tunnels still run. If a change can wait, diagnose now and tell the user you'll apply the fix after the window ends, or that they can approve it now if it's urgent. Don't schedule the change around the window on your own.
+- **Quiet hours** (`QUIET_HOURS` in `ssh-servers.config`, the user's local time). Inside that window, the guard stops anything that changes a server. Reads, health checks, downloads and tunnels still run. If a change can wait, diagnose now and tell the user you'll apply the fix after the window ends, or that they can approve it now if it's urgent. Don't schedule the change around the window on your own.
 
 Scripts are in `.claude/skills/ssh-servers/scripts/` (paths below are relative to that folder). The ones in `on-server/` run **on the server** via `remote.sh --script`.
 
@@ -41,7 +46,7 @@ The wrapper never hangs on a password prompt (BatchMode), times out dead connect
 Things that hang or flood the output:
 - **Never run interactive programs**: `nano`, `vim`, `top`, `less`, `htop`, bare `mysql`, or `pm2 logs` without `--nostream`. Use `top -bn1`, `journalctl --no-pager`, `systemctl status --no-pager`, `mysql -e '...'`.
 - **Cap output** with `tail -n 200`, `head` or `grep -m`.
-- **Long jobs**: give the Bash tool a longer timeout, or run the job with `nohup cmd > /tmp/job.log 2>&1 &` and poll the log.
+- **Long jobs**: give your shell tool a longer timeout, or run the job with `nohup cmd > /tmp/job.log 2>&1 &` and poll the log.
 - **sudo**: use `sudo -n`. If it needs a password, tell the user.
 - **apt**: `DEBIAN_FRONTEND=noninteractive apt-get -y ...`.
 
@@ -147,14 +152,14 @@ If the test says `Permission denied (publickey)`, go to section 8.
 
 ## 8. First-time key setup and hardening
 
-You can't type passwords, and that's deliberate. The user runs the one password step themselves. Give them this to run in their terminal (in Claude Code they can type it after `!`), filled in with the real user, host and port:
+You can't type passwords, and that's deliberate. The user runs the one password step themselves. Give them this to run in their terminal (in Claude Code they can type it after `!`; in other agents, in any terminal), filled in with the real user, host and port:
 
 ```powershell
 type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh -p 22 root@1.2.3.4 "umask 077; mkdir -p ~/.ssh; cat >> ~/.ssh/authorized_keys"
 ```
 If there's no key yet, run `ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519 -N ""` first. Never print the private key.
 
-Once `remote.sh <alias> 'whoami'` works, offer hardening. The hook will ask the user to confirm it:
+Once `remote.sh <alias> 'whoami'` works, offer hardening. The guard will stop it for the user's approval:
 1. Write `/etc/ssh/sshd_config.d/10-hardening.conf` containing `PasswordAuthentication no`, `KbdInteractiveAuthentication no`, `PermitRootLogin prohibit-password`.
 2. Run `sshd -t`. If it fails, delete the file and stop.
 3. Reload with `systemctl reload ssh || systemctl reload sshd`. Existing sessions survive this.
@@ -179,11 +184,11 @@ The user sets these themselves. Read them, but don't change them unless asked:
 - `ssh-servers.config`: `DISCORD_LEVEL`, `GUARD_ACTION` (ask/deny), `PLAN_FIRST` (risky/always/off), `QUIET_HOURS`, and the `DEFAULT_*` values for new servers.
 - `danger-words.txt`: extra words or `re:` patterns that always need approval.
 - `servers.md`: per-server `Mode`.
-- Push notifications to their phone when an approval is waiting are enabled in their Claude Code settings. An approval can arrive from the phone, so a pause may take a while. Wait for it. Don't work around it.
+- An approval may take a while: the user may be away, or approving from their phone. Wait for it. Don't work around it.
 
 ## 10. Tunnels
 
-To reach a server's database or internal port from this PC without opening it to the internet, run this with the Bash tool's `run_in_background`, because it keeps running:
+To reach a server's database or internal port from this PC without opening it to the internet, run this in the background (in Claude Code, the Bash tool's `run_in_background`), because it keeps running:
 ```bash
 bash scripts/tunnel.sh <alias> 3307 3306      # server MySQL -> localhost:3307 here
 ```
@@ -195,7 +200,7 @@ Setting `SSH_MUX=1` before a command reuses one SSH connection for 10 minutes, w
 
 ## Stop and confirm
 
-The hook catches most of these, but use your own judgment too. Ask before:
+The guard catches most of these, but use your own judgment too. Ask before:
 - Changes to SSH access or the firewall (outside the hardening flow).
 - Deleting data that can't be regenerated, or dropping databases, tables or docker volumes.
 - `reboot`, `shutdown` or `do-release-upgrade`.
