@@ -3,7 +3,8 @@
 Reads the Bash tool call from stdin. If it touches a remote server and either
   (a) matches a dangerous pattern (data loss, lockout, downtime), or
   (b) targets a server marked `Mode: readonly` in servers.md and isn't read-only,
-  (c) contains one of the user's words from danger-words.txt,
+  (c) contains one of the user's words from danger-words.txt, or
+  (d) changes a server during the user's QUIET_HOURS,
 it answers "ask" (or "deny", per GUARD_ACTION in ssh-servers.config) so the user decides.
 Everything else passes silently.
 """
@@ -147,12 +148,17 @@ def main():
                     continue
             decide(f"{why} on '{alias or '?'}': {m.group(0).strip()[:80]}")
 
-    if alias and alias in readonly_hosts():
-        base = kind.split(":", 1)[-1] if kind.startswith("script:") else ""
-        ok = (kind == "transfer-down" or base in READ_ONLY_SCRIPTS
-              or (kind in ("cmd", "ssh") and is_read_only(remote)))
-        if not ok:
-            decide(f"'{alias}' is marked Mode: readonly in servers.md and this isn't read-only")
+    base = kind.split(":", 1)[-1] if kind.startswith("script:") else ""
+    read_only = (kind in ("transfer-down", "tunnel") or base in READ_ONLY_SCRIPTS
+                 or (kind in ("cmd", "ssh") and is_read_only(remote)))
+
+    if alias and alias in readonly_hosts() and (kind == "tunnel" or not read_only):
+        decide(f"'{alias}' is marked Mode: readonly in servers.md and this isn't read-only")
+
+    window = sshlib.quiet_window()
+    if alias and window and not read_only:
+        decide(f"quiet hours ({window}): this changes '{alias}'. "
+               f"Approve only if it can't wait")
 
 
 if __name__ == "__main__":

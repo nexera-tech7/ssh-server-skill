@@ -11,6 +11,7 @@ The user chose **full autonomy**: run what the task needs without asking, includ
 - A **guard hook** (`.claude/hooks/ssh_guard.py`) pauses dangerous commands for the user's approval. These are data loss, lockout and downtime commands, plus any of the user's own words in `danger-words.txt`. When a command is paused, the user is deciding. Don't try to rephrase the command to get past the hook. If `GUARD_ACTION=deny` is set, the command is refused outright. Tell the user exactly what you wanted to run and why, so they can run it themselves.
 - Servers marked `Mode: readonly` in `servers.md`. On those, only read-only commands run freely, and anything that changes the server needs the user's approval. Plan around this: diagnose freely, then propose the fix.
 - **Plan first** (section 4b). For risky jobs, show the whole plan and wait for the user's yes before changing anything.
+- **Quiet hours** (`QUIET_HOURS` in `ssh-servers.config`, the user's local time). Inside that window, the hook pauses anything that changes a server. Reads, health checks, downloads and tunnels still run. If a change can wait, diagnose now and tell the user you'll apply the fix after the window ends, or that they can approve it now if it's urgent. Don't schedule the change around the window on your own.
 
 Scripts are in `.claude/skills/ssh-servers/scripts/` (paths below are relative to that folder). The ones in `on-server/` run **on the server** via `remote.sh --script`.
 
@@ -175,7 +176,7 @@ The webhook URL is a secret. The user puts it in `.ssh-servers.env` at the proje
 ## User preferences
 
 The user sets these themselves. Read them, but don't change them unless asked:
-- `ssh-servers.config`: `DISCORD_LEVEL`, `GUARD_ACTION` (ask/deny), `PLAN_FIRST` (risky/always/off), and the `DEFAULT_*` values for new servers.
+- `ssh-servers.config`: `DISCORD_LEVEL`, `GUARD_ACTION` (ask/deny), `PLAN_FIRST` (risky/always/off), `QUIET_HOURS`, and the `DEFAULT_*` values for new servers.
 - `danger-words.txt`: extra words or `re:` patterns that always need approval.
 - `servers.md`: per-server `Mode`.
 - Push notifications to their phone when an approval is waiting are enabled in their Claude Code settings. An approval can arrive from the phone, so a pause may take a while. Wait for it. Don't work around it.

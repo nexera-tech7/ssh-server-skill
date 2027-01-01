@@ -12,6 +12,7 @@ DEFAULTS = {
     "DISCORD_LEVEL": "changes",   # all | changes | alerts
     "GUARD_ACTION": "ask",        # ask | deny
     "PLAN_FIRST": "risky",        # risky | always | off
+    "QUIET_HOURS": "",            # e.g. 18:00-23:00; empty = off
     "DEFAULT_USER": "root",
     "DEFAULT_PORT": "22",
     "DEFAULT_KEY": "~/.ssh/id_ed25519",
@@ -56,6 +57,35 @@ def danger_words():
     except OSError:
         pass
     return out
+
+
+def _minutes(hhmm):
+    """'18', '18:30' or '6pm'-free 24h text -> minutes after midnight, or None."""
+    m = re.fullmatch(r"\s*(\d{1,2})(?::(\d{2}))?\s*", hhmm)
+    if not m:
+        return None
+    h, mi = int(m.group(1)), int(m.group(2) or 0)
+    if h == 24 and mi == 0:
+        return 24 * 60
+    return h * 60 + mi if h < 24 and mi < 60 else None
+
+
+def quiet_window(now=None):
+    """The QUIET_HOURS window the local time falls in ('18:00-23:00'), else ''.
+    Several windows may be comma-separated; a window may cross midnight (22:00-06:00)."""
+    import datetime
+    now = now or datetime.datetime.now()
+    t = now.hour * 60 + now.minute
+    for part in config().get("QUIET_HOURS", "").split(","):
+        if "-" not in part:
+            continue
+        a, b = (_minutes(x) for x in part.split("-", 1))
+        if a is None or b is None or a == b:
+            continue
+        inside = a <= t < b if a < b else (t >= a or t < b)
+        if inside:
+            return part.strip()
+    return ""
 
 
 READ_ONLY_CMDS = {

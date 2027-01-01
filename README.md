@@ -30,6 +30,8 @@ Before a command reaches a server, a hook checks it. It stops:
 - docker prune, user deletion, `chmod -R 777 /`
 - any word or pattern you add to `danger-words.txt`
 
+During your **quiet hours** (for example `QUIET_HOURS=18:00-23:00`), anything that changes a server asks first. Reads, logs and health checks still run.
+
 Servers marked `Mode: readonly` in `servers.md` allow only read commands without asking.
 
 With `GUARD_ACTION=ask` you get an approval prompt. With `GUARD_ACTION=deny` the command is refused, and Claude tells you what it wanted to run. Use `deny` if you run Claude Code with permission prompts turned off.
@@ -80,7 +82,7 @@ Then ask things like "check the health of myvps", "why is nginx failing on myvps
 
 | File | What you set |
 |---|---|
-| `ssh-servers.config` | `DISCORD_LEVEL` (`changes`, `all` or `alerts`), `GUARD_ACTION` (`ask` or `deny`), `PLAN_FIRST` (`risky`, `always` or `off`), defaults for new servers |
+| `ssh-servers.config` | `DISCORD_LEVEL` (`changes`, `all` or `alerts`), `GUARD_ACTION` (`ask` or `deny`), `PLAN_FIRST` (`risky`, `always` or `off`), `QUIET_HOURS`, defaults for new servers |
 | `danger-words.txt` | extra words to stop, one per line; start a line with `re:` for a regex |
 | `servers.md` | notes and `Mode: readonly` or `full` for each server |
 
