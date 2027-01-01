@@ -8,7 +8,7 @@ description: Connect to and work on remote Linux servers over SSH - run commands
 Lets you work on the user's remote servers directly instead of handing them commands to paste. You run every command yourself through the Bash tool with the bundled scripts, read the output, and keep going until the task is done.
 
 The user chose **full autonomy**: run what the task needs without asking, including restarts, installs, and config changes. Two things limit that:
-- A **guard hook** (`.claude/hooks/ssh_guard.py`) pauses dangerous commands for the user's approval. These are data loss, lockout and downtime commands. When a command is paused, the user is deciding. Don't try to rephrase the command to get past the hook.
+- A **guard hook** (`.claude/hooks/ssh_guard.py`) pauses dangerous commands for the user's approval. These are data loss, lockout and downtime commands, plus any of the user's own words in `danger-words.txt`. When a command is paused, the user is deciding. Don't try to rephrase the command to get past the hook. If `GUARD_ACTION=deny` is set, the command is refused outright. Tell the user exactly what you wanted to run and why, so they can run it themselves.
 - Servers marked `Mode: readonly` in `servers.md`. On those, only read-only commands run freely, and anything that changes the server needs the user's approval. Plan around this: diagnose freely, then propose the fix.
 
 Scripts are in `.claude/skills/ssh-servers/scripts/` (paths below are relative to that folder). The ones in `on-server/` run **on the server** via `remote.sh --script`.
@@ -101,9 +101,9 @@ For "deploy this", "put it live", "set up <app> on the VPS", read `references/de
 ## 7. Registering a new server
 
 ```bash
-bash scripts/add_server.sh <alias> <host_or_ip> [--user root] [--port 22] [--key ~/.ssh/id_ed25519] [--jump <bastion-alias>]
+bash scripts/add_server.sh <alias> <host_or_ip> [--user U] [--port P] [--key K] [--jump <bastion-alias>] [--mode readonly|full]
 ```
-This adds a `Host` block to `~/.ssh/config` and tests it. `--jump` reaches a private server through another registered one. Then add an entry to `servers.md`, copying the template in that file. Set `Mode: readonly` for production unless the user says otherwise, and keep the entry updated as you learn things.
+This adds a `Host` block to `~/.ssh/config`, starts an entry in `servers.md` with the mode, and tests the connection. Options you leave out come from the user's defaults in `ssh-servers.config` (`DEFAULT_USER`, `DEFAULT_PORT`, `DEFAULT_KEY`, `DEFAULT_MODE`), so usually only the alias and IP are needed. Pass `--mode` only if the user says so. `--jump` reaches a private server through another registered one. Afterwards, fill in the `servers.md` entry (purpose, apps, paths, domains) and keep it updated.
 
 If the test says `Permission denied (publickey)`, go to section 8.
 
@@ -124,9 +124,24 @@ Once `remote.sh <alias> 'whoami'` works, offer hardening. The hook will ask the 
 
 ## 9. Activity log (local + Discord)
 
-Every `remote.sh`, `transfer.sh` and `tunnel.sh` call is appended to `logs/ssh-audit.log` in the project, with time, server, exit code and command. It is also posted to Discord as one short line, like `✅ **vps** \`pm2 restart shop\``. When the guard pauses a dangerous command, Discord gets a `⚠️ approval needed` message.
+Every `remote.sh`, `transfer.sh` and `tunnel.sh` call is appended to `logs/ssh-audit.log` in the project, with time, server, exit code and command. It is also posted to Discord as one short line, like `✅ **vps** \`pm2 restart shop\``. When the guard pauses or blocks a command, Discord gets a `⚠️ approval needed` or `⛔ blocked` message, at every level.
+
+How much reaches Discord depends on `DISCORD_LEVEL` in `ssh-servers.config`:
+- `all`: every command.
+- `changes` (default): changes and failures only. Reads like `ls`, `tail`, status checks and health checks are skipped.
+- `alerts`: failures and approval requests only.
+
+The local audit log always records everything.
 
 The webhook URL is a secret. The user puts it in `.ssh-servers.env` at the project root (gitignored): `DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/...`. Don't ask them to paste it into chat. Never print it or copy it anywhere. If no webhook is set, logging to Discord is silently skipped.
+
+## User preferences
+
+The user sets these themselves. Read them, but don't change them unless asked:
+- `ssh-servers.config`: `DISCORD_LEVEL`, `GUARD_ACTION` (ask/deny), and the `DEFAULT_*` values for new servers.
+- `danger-words.txt`: extra words or `re:` patterns that always need approval.
+- `servers.md`: per-server `Mode`.
+- Push notifications to their phone when an approval is waiting are enabled in their Claude Code settings. An approval can arrive from the phone, so a pause may take a while. Wait for it. Don't work around it.
 
 ## 10. Tunnels
 

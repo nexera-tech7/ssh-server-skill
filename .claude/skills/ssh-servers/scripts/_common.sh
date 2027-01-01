@@ -28,11 +28,18 @@ audit() {
   mkdir -p "$(dirname "$AUDIT_LOG")" 2>/dev/null
   printf '%s\t%s\texit=%s\t%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" "$2" "$what" >> "$AUDIT_LOG" 2>/dev/null || true
 
-  # short one-liner to Discord, if a webhook is configured (sent in the background)
-  local icon="✅"; [[ "$2" != "0" ]] && icon="❌"; [[ "$2" == "-" ]] && icon="🔌"
-  local short=${what//\`/\'}; (( ${#short} > 140 )) && short="${short:0:137}..."
+  # short one-liner to Discord (filtered by DISCORD_LEVEL), sent in the background
   local py; py=$(command -v python || command -v python3) || return 0
-  ( "$py" "$SKILL_SCRIPTS/notify.py" "$icon **$1** \`$short\`" >/dev/null 2>&1 & ) 2>/dev/null
+  ( "$py" "$SKILL_SCRIPTS/notify.py" event "$1" "$2" "$what" >/dev/null 2>&1 & ) 2>/dev/null
+}
+
+# cfg <KEY> <default>: read a value from ssh-servers.config (parsed, never sourced)
+CONFIG_FILE="${SSH_SERVERS_CONFIG:-$PROJECT_ROOT/ssh-servers.config}"
+cfg() {
+  local v=""
+  [[ -f "$CONFIG_FILE" ]] && v=$(grep -E "^[[:space:]]*$1[[:space:]]*=" "$CONFIG_FILE" | tail -1 \
+      | cut -d= -f2- | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^["'\'']//' -e 's/["'\'']$//')
+  echo "${v:-$2}"
 }
 
 q() { printf '%q' "$1"; }

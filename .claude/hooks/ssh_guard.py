@@ -3,7 +3,9 @@
 Reads the Bash tool call from stdin. If it touches a remote server and either
   (a) matches a dangerous pattern (data loss, lockout, downtime), or
   (b) targets a server marked `Mode: readonly` in servers.md and isn't read-only,
-it answers "ask" so the user has to approve it. Everything else passes silently.
+  (c) contains one of the user's words from danger-words.txt,
+it answers "ask" (or "deny", per GUARD_ACTION in ssh-servers.config) so the user decides.
+Everything else passes silently.
 """
 import json
 import os
@@ -36,29 +38,16 @@ SAFE_RM_TARGETS = re.compile(
     r"^(/tmp/|/var/tmp/|\S*node_modules/?$|\S*(dist|build|\.next|\.cache|__pycache__|\.turbo)/?$|"
     r"\S*\.bak(\.\S*)?$|/var/cache/)")
 
-READ_ONLY_CMDS = {
-    "cat", "ls", "tail", "head", "grep", "egrep", "zgrep", "zcat", "df", "du", "free", "uptime",
-    "ps", "whoami", "id", "hostname", "uname", "date", "journalctl", "wc", "sort", "uniq", "awk",
-    "cut", "tr", "column", "stat", "file", "which", "echo", "printf", "test", "true", "dmesg",
-    "last", "w", "lsblk", "ss", "netstat", "ping", "dig", "nslookup", "curl", "vmstat", "iostat",
-    "lscpu", "nproc", "env-check", "readlink", "realpath", "basename", "dirname", "find", "sed",
-    "top", "ip", "getent", "apt", "dpkg", "lsof", "[",
-}
-READ_ONLY_SUB = {
-    "systemctl": {"status", "is-active", "is-enabled", "is-failed", "list-units", "list-unit-files", "--failed", "cat", "show"},
-    "pm2": {"ls", "list", "jlist", "logs", "status", "describe", "show", "info", "prettylist"},
-    "docker": {"ps", "logs", "inspect", "stats", "images", "system", "top", "version", "info", "compose"},
-    "git": {"status", "log", "diff", "show", "branch", "remote", "rev-parse", "fetch"},
-    "nginx": {"-t", "-T", "-v", "-V"},
-    "sudo": None,  # checked on the wrapped command
-}
-READ_ONLY_SCRIPTS = {"health_check.sh", "logs.sh"}
+SKILL_SCRIPTS = os.path.abspath(os.path.join(
+    os.path.dirname(__file__), "..", "skills", "ssh-servers", "scripts"))
+sys.path.insert(0, SKILL_SCRIPTS)
+import sshlib  # noqa: E402  shared config, danger words, read-only detection
+from sshlib import READ_ONLY_SCRIPTS, is_read_only  # noqa: E402
 
 
 def notify_discord(text):
     """Best-effort heads-up in the Discord log channel; never blocks the decision."""
     try:
-        sys.path.insert(0, os.path.join(PROJECT, ".claude", "skills", "ssh-servers", "scripts"))
         import notify  # noqa: E402
         notify.send(text)
     except Exception:
@@ -66,11 +55,16 @@ def notify_discord(text):
 
 
 def decide(reason):
-    notify_discord("⚠️ **approval needed** - " + reason.replace("`", "'")[:300])
+    action = "deny" if sshlib.config()["GUARD_ACTION"].lower() == "deny" else "ask"
+    head = "⛔ **blocked**" if action == "deny" else "⚠️ **approval needed**"
+    notify_discord(head + " - " + reason.replace("`", "'")[:300])
+    tail = ("" if action == "ask" else
+            " Blocked by GUARD_ACTION=deny: tell the user what you wanted to run and why;"
+            " they can run it themselves or switch GUARD_ACTION to ask.")
     print(json.dumps({"hookSpecificOutput": {
         "hookEventName": "PreToolUse",
-        "permissionDecision": "ask",
-        "permissionDecisionReason": "ssh-servers guard: " + reason,
+        "permissionDecision": action,
+        "permissionDecisionReason": "ssh-servers guard: " + reason + tail,
     }}))
     sys.exit(0)
 
@@ -130,34 +124,6 @@ def parse_call(cmd):
     return None, "", "", "none"
 
 
-def is_read_only(remote):
-    if re.search(r"(?<![0-9&])>(?!\s*/dev/null)|\btee\b|\bsed\s+(-\w*\s+)*-i", remote):
-        return False
-    for seg in re.split(r"&&|\|\||[;|\n]", remote):
-        words = seg.strip().split()
-        while words and re.match(r"^\w+=", words[0]):
-            words = words[1:]
-        if not words:
-            continue
-        w0 = os.path.basename(words[0])
-        if w0 == "sudo":
-            words = [w for w in words[1:] if not w.startswith("-")]
-            if not words:
-                continue
-            w0 = os.path.basename(words[0])
-        if w0 == "find" and re.search(r"-delete|-exec", seg):
-            return False
-        if w0 == "apt" and not (len(words) > 1 and words[1] in ("list", "show", "policy")):
-            return False
-        if w0 in READ_ONLY_CMDS:
-            continue
-        subs = READ_ONLY_SUB.get(w0)
-        if subs and len(words) > 1 and words[1] in subs:
-            continue
-        return False
-    return True
-
-
 def main():
     try:
         data = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace") or "{}")
@@ -172,7 +138,7 @@ def main():
     alias, remote, script_text, kind = parse_call(cmd)
     haystack = "\n".join([remote, script_text]) if kind != "none" else cmd
 
-    for pattern, why in DANGER:
+    for pattern, why in DANGER + sshlib.danger_words():
         for m in re.finditer(pattern, haystack, re.I | re.M):
             if why == "recursive delete":
                 tail = haystack[m.end():].split("\n")[0]

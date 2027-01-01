@@ -1,0 +1,13 @@
+# Your own danger words. Any server command containing one of these pauses for your approval,
+# on top of the built-in list (rm -rf, DROP DATABASE, reboot, firewall, sshd, ...).
+#
+# One per line. Plain text matches anywhere in the command, ignoring upper/lower case.
+# Start a line with re: to use a regular expression instead.
+# Lines starting with # are ignored.
+#
+# Examples (remove the # to turn one on):
+# pm2 delete
+# pm2 kill
+# npm uninstall
+# re:\bgit\s+(reset\s+--hard|clean\s+-f|push\s+.*--force)
+# my_production_db
