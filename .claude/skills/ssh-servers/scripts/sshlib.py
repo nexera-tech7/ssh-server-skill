@@ -105,7 +105,7 @@ READ_ONLY_SUB = {
 }
 # node/npm only count as reads with these first args
 READ_ONLY_FIRST_ARG = {"node": {"-v", "--version"}, "npm": {"-v", "--version", "ls", "list", "view"}}
-READ_ONLY_SCRIPTS = {"health_check.sh", "logs.sh"}
+READ_ONLY_SCRIPTS = {"health_check.sh", "logs.sh", "report.sh"}
 
 
 def is_read_only(remote):

@@ -198,6 +198,25 @@ Stop it by stopping that background task when done.
 
 Setting `SSH_MUX=1` before a command reuses one SSH connection for 10 minutes, which saves about a second per call. It's off by default because it isn't yet verified with Git Bash on Windows. To test it, run `SSH_MUX=1 bash scripts/remote.sh <alias> 'echo 1'` twice. If both work, it's safe to use in that session.
 
+## 12. Daily report to Discord
+
+`scripts/daily_report.py` visits every server, runs the read-only `on-server/report.sh`, and posts one summary to Discord. It covers disk, memory, load, failed services, pm2 and docker apps that are down, SSL certificates close to expiry, security updates, reboot needed and backup age. Each server gets one line: ✅ all good, ⚠️ with the problems, or ❌ can't connect.
+
+```bash
+python scripts/daily_report.py            # all servers, post to Discord and print
+python scripts/daily_report.py --print    # print only
+python scripts/daily_report.py vps        # one server
+```
+
+It's meant to run on a schedule on the user's own machine, with no agent involved. If the user asks to set it up, give them the command for their system (below) and let them run it, or run it yourself if they ask you to. Use the real project path.
+
+- **Windows** (Task Scheduler, 8:00 every day):
+  `schtasks /Create /SC DAILY /ST 08:00 /TN "ssh-servers daily report" /TR "python \"<project>\.claude\skills\ssh-servers\scripts\daily_report.py\""`
+- **Linux / macOS** (cron): add with `crontab -e`:
+  `0 8 * * * cd <project> && python3 .claude/skills/ssh-servers/scripts/daily_report.py >/dev/null 2>&1`
+
+The machine must be on at that time, and the SSH key must work without a passphrase prompt (or be loaded in ssh-agent). Which servers and when to warn: `REPORT_*` in `ssh-servers.config`. When the user asks "how are my servers" in chat, running this with `--print` is a quick overview. Use `health_check.sh` to dig into one server.
+
 ## Stop and confirm
 
 The guard catches most of these, but use your own judgment too. Ask before:

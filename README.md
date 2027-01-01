@@ -17,6 +17,7 @@ A safety guard stops dangerous commands until you approve them. Every action can
 - **Deploys** a Node app: nginx, pm2, MySQL, certbot. See `.claude/skills/ssh-servers/references/deploy.md`.
 - **Adds servers** to `~/.ssh/config`, including jump hosts (ProxyJump), and sets up keys.
 - **Plan first (dry run)**: for deploys, migrations, upgrades and other risky jobs, the agent shows the full plan (backup, exact commands, how it checks, how it rolls back) and waits for your yes.
+- **Daily report to Discord**: one message each morning with every server's disk, memory, failed services, apps that are down, SSL expiry, security updates and backup age.
 - **Edits look like yours**: no "edited by AI" comments or file names left on the server. The record lives in your local log and Discord.
 
 ## Safety guard
@@ -92,13 +93,27 @@ cd ssh-server-skill
 
 3. **Optional: Discord log.** Copy `.ssh-servers.env.example` to `.ssh-servers.env`, then paste your webhook URL there. That file is gitignored. Don't paste the URL into the chat.
 
+4. **Optional: daily report.** Schedule it to run every morning. On Windows:
+
+   ```bat
+   schtasks /Create /SC DAILY /ST 08:00 /TN "ssh-servers daily report" /TR "python \"C:\path\to\ssh-server-skill\.claude\skills\ssh-servers\scripts\daily_report.py\""
+   ```
+
+   On Linux or macOS, add this with `crontab -e`:
+
+   ```
+   0 8 * * * cd /path/to/ssh-server-skill && python3 .claude/skills/ssh-servers/scripts/daily_report.py >/dev/null 2>&1
+   ```
+
+   Try it first with `python .claude/skills/ssh-servers/scripts/daily_report.py --print`. Your SSH key must work without a passphrase prompt, or be loaded in ssh-agent.
+
 Then ask things like "check the health of myvps", "why is nginx failing on myvps" or "deploy my app to myvps".
 
 ## Settings
 
 | File | What you set |
 |---|---|
-| `ssh-servers.config` | `DISCORD_LEVEL` (`changes`, `all` or `alerts`), `GUARD_ACTION` (`ask` or `deny`), `PLAN_FIRST` (`risky`, `always` or `off`), `QUIET_HOURS`, defaults for new servers |
+| `ssh-servers.config` | `DISCORD_LEVEL` (`changes`, `all` or `alerts`), `GUARD_ACTION` (`ask` or `deny`), `PLAN_FIRST` (`risky`, `always` or `off`), `QUIET_HOURS`, `REPORT_*` (daily report servers and warning levels), defaults for new servers |
 | `danger-words.txt` | extra words to stop, one per line; start a line with `re:` for a regex |
 | `servers.md` | notes and `Mode: readonly` or `full` for each server |
 
